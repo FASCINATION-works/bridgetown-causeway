@@ -1,0 +1,17 @@
+AllCops:
+  TargetRubyVersion: 3.2
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+
+Style/StringLiteralsInInterpolation:
+  EnforcedStyle: double_quotes
+
+Metrics/BlockLength:
+  Exclude:
+    - "spec/**/*_spec.rb"
+
+Naming/FileName:
+  Exclude:
+    # Bridgetown requires this by gem name: `bridgetown/features/<gem>`
+    - "lib/bridgetown/features/bridgetown-causeway.rb"

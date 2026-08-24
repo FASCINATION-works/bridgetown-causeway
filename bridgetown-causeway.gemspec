@@ -1,0 +1,37 @@
+# frozen_string_literal: true
+
+require_relative "lib/bridgetown/causeway/version"
+
+Gem::Specification.new do |spec|
+  spec.name = "bridgetown-causeway"
+  spec.version = Bridgetown::Causeway::VERSION
+  spec.authors = ["Marc Heiligers"]
+  spec.email = ["rubygems@heiligers.us"]
+
+  spec.summary = "Bridgetown plugin for Causeway."
+  spec.description = "Publish Bridgetown posts to social media using Causeway."
+  spec.homepage = "https://github.com/FASCINATION-works/bridgetown-causeway"
+  spec.license = "MIT"
+  spec.required_ruby_version = ">= 3.2.0"
+  spec.metadata["allowed_push_host"] = "https://rubygems.org"
+  spec.metadata["homepage_uri"] = spec.homepage
+  spec.metadata["bridgetown_features"] = "true"
+  spec.metadata["source_code_uri"] = spec.homepage
+  spec.metadata["changelog_uri"] = "Put your gem's CHANGELOG.md URL here."
+  spec.metadata["rubygems_mfa_required"] = "true"
+
+  gemspec = File.basename(__FILE__)
+  spec.files = IO.popen(%w[git ls-files -z], chdir: __dir__, err: IO::NULL) do |ls|
+    ls.readlines("\x0", chomp: true).reject do |f|
+      (f == gemspec) ||
+        f.start_with?(*%w[bin/ Gemfile .gitignore .rspec spec/ .github/ .rubocop.yml])
+    end
+  end
+  spec.bindir = "exe"
+  spec.executables = spec.files.grep(%r{\Aexe/}) { |f| File.basename(f) }
+  spec.require_paths = ["lib"]
+
+  spec.add_dependency "bridgetown"
+  spec.add_dependency "causeway"
+  spec.add_dependency "reline"
+end
