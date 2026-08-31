@@ -15,5 +15,14 @@ RSpec.describe Bridgetown::Causeway do
     it "commits to git by default" do
       expect(described_class.configuration.git_commit).to be true
     end
+
+    it "posts to Mastodon and Bluesky by default" do
+      expect(described_class.configuration.publishers.map { |pub, key| [pub.class, key] }).to eq(
+        [
+          [::Causeway::Publishers::Mastodon, "mastodon_toot_id"],
+          [::Causeway::Publishers::Bluesky, "bluesky_post_uri"]
+        ]
+      )
+    end
   end
 end

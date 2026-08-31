@@ -85,9 +85,9 @@ module Bridgetown
         if already_published
           url = generate_url(path, front_matter)
           # check pending
-          pending = []
-          pending << ::Causeway::Publishers::Mastodon.new if front_matter["mastodon_toot_id"].nil? || front_matter["mastodon_toot_id"].to_s.empty?
-          pending << ::Causeway::Publishers::Bluesky.new if front_matter["bluesky_post_uri"].nil? || front_matter["bluesky_post_uri"].to_s.empty?
+          pending = Bridgetown::Causeway.configuration.publishers.filter_map do |publisher, fm_key|
+            publisher if front_matter[fm_key].nil? || front_matter[fm_key].to_s.empty?
+          end
 
           if pending.empty?
             abort "Post is already fully published to all networks: #{path}"
@@ -160,10 +160,7 @@ module Bridgetown
 
         puts "Base social post text (#{base_text.length} chars):\n---\n#{base_text}\n---"
 
-        publishers = [
-          [::Causeway::Publishers::Mastodon.new, "mastodon_toot_id"],
-          [::Causeway::Publishers::Bluesky.new, "bluesky_post_uri"]
-        ]
+        publishers = Bridgetown::Causeway.configuration.publishers
 
         posted = []
         errors = []
