@@ -32,6 +32,6 @@ Gem::Specification.new do |spec|
   spec.require_paths = ["lib"]
 
   spec.add_dependency "bridgetown"
-  spec.add_dependency "causeway"
+  spec.add_dependency "causeway", ">= 0.2.0"
   spec.add_dependency "reline"
 end

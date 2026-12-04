@@ -24,9 +24,7 @@ module Bridgetown
       def call # rubocop:disable Metrics
         path = post_path
 
-        unless File.exist?(path)
-          abort "No post found at #{path}"
-        end
+        abort "No post found at #{path}" unless File.exist?(path)
 
         config = configuration_with_overrides(options, Bridgetown::Current.preloaded_configuration)
         config.run_initializers! context: :static
@@ -68,7 +66,7 @@ module Bridgetown
               end
               content = update_front_matter_field(content, "tags", edited_tags.strip) if edited_tags
               if edited_categories
-                capitalized_cats = edited_categories.split(',').map(&:strip).map(&:capitalize).join(', ')
+                capitalized_cats = edited_categories.split(",").map(&:strip).map(&:capitalize).join(", ")
                 content = update_front_matter_field(content, "preview_text", capitalized_cats)
               end
 
@@ -85,14 +83,10 @@ module Bridgetown
         if already_published
           url = generate_url(path, front_matter)
           # check pending
-          pending = Bridgetown::Causeway.configuration.publishers.filter_map do |publisher, fm_key|
-            publisher if front_matter[fm_key].nil? || front_matter[fm_key].to_s.empty?
-          end
+          pending = ::Causeway.publishers.reject { |publisher| posted?(front_matter, publisher.key) }
 
-          if pending.empty?
-            abort "Post is already fully published to all networks: #{path}"
-          end
-          puts "Post already published. Resuming social posts for: #{pending.map(&:name).join(', ')}"
+          abort "Post is already fully published to all networks: #{path}" if pending.empty?
+          puts "Post already published. Resuming social posts for: #{pending.map(&:name).join(", ")}"
         else
           # Rename and update date
           old_path = path
@@ -100,20 +94,20 @@ module Bridgetown
           new_date_str = now.strftime("%Y-%m-%d %H:%M:%S %z")
           new_prefix = now.strftime("%Y-%m-%d")
 
-          if content =~ /^date:.*$/
-            content = content.sub(/^date:.*$/, "date: #{new_date_str}")
-          else
-            content = update_front_matter_field(content, "date", new_date_str)
-          end
+          content = if content =~ /^date:.*$/
+                      content.sub(/^date:.*$/, "date: #{new_date_str}")
+                    else
+                      update_front_matter_field(content, "date", new_date_str)
+                    end
 
           content = update_front_matter_field(content, "published", "true")
 
           basename = File.basename(path)
-          if basename.match?(/^\d{4}-\d{2}-\d{2}-/)
-            new_basename = basename.sub(/^\d{4}-\d{2}-\d{2}-/, "#{new_prefix}-")
-          else
-            new_basename = "#{new_prefix}-#{basename}"
-          end
+          new_basename = if basename.match?(/^\d{4}-\d{2}-\d{2}-/)
+                           basename.sub(/^\d{4}-\d{2}-\d{2}-/, "#{new_prefix}-")
+                         else
+                           "#{new_prefix}-#{basename}"
+                         end
 
           new_path = File.join(File.dirname(path), new_basename)
 
@@ -148,56 +142,28 @@ module Bridgetown
         end
 
         # Post to networks
-        description = front_matter["description"] || "A handful of things that caught my attention."
-        tags = (front_matter["tags"] || "").split(/\s+/).reject(&:empty?).map { |t| "##{t}" }.join(" ")
-        suffix = "\n\n#{url}\n\n#{tags} #blog".rstrip
+        text = ::Causeway.compose(
+          description: front_matter["description"] || Bridgetown::Causeway.configuration.default_description,
+          url: url,
+          tags: front_matter["tags"] || "",
+          template: options[:template] || ::Causeway.configuration.template
+        )
 
-        if options[:template]
-          base_text = options[:template].gsub("{url}", url)
-        else
-          base_text = "#{description}#{suffix}"
-        end
+        puts "Base social post text (#{text.length} chars):\n---\n#{text}\n---"
 
-        puts "Base social post text (#{base_text.length} chars):\n---\n#{base_text}\n---"
-
-        publishers = Bridgetown::Causeway.configuration.publishers
+        posted_keys = ::Causeway.publishers.map(&:key).select { |key| posted?(front_matter, key) }
+        posted_keys.each { |key| puts "#{key}: already posted (#{front_matter[front_matter_key(key)]}), skipping." }
 
         posted = []
         errors = []
 
-        publishers.each do |pub_entry|
-          publisher, fm_key = pub_entry
-          content = File.read(path)
-          front_matter, _ = parse_front_matter(content)
-
-          existing = front_matter[fm_key]
-          if existing && !existing.to_s.empty?
-            puts "#{publisher.name}: already posted (#{existing}), skipping."
-            next
-          end
-
-          publisher_text = base_text
-          if !options[:template] && publisher.name == "Bluesky"
-            max_desc_len = 300 - suffix.grapheme_clusters.size
-            if description.grapheme_clusters.size > max_desc_len
-              puts "\nWarning: Description is too long for Bluesky (#{description.grapheme_clusters.size} graphemes). Truncating."
-              truncated_desc = description.grapheme_clusters[0...(max_desc_len - 3)].join.strip + "..."
-              publisher_text = "#{truncated_desc}#{suffix}"
-            end
-          end
-
-          print "Posting to #{publisher.name}... "
-          result = publisher.post(publisher_text)
-
+        ::Causeway.post(text, skip: posted_keys) do |publisher, result|
           if result[:error]
-            puts "FAILED"
-            puts "  #{result[:error]}"
+            puts "#{publisher.name}: FAILED\n  #{result[:error]}"
             errors << publisher.name
           else
-            puts "OK"
-            puts "  #{result[:url]}"
-            content = update_front_matter_field(content, fm_key, result[:id])
-            File.write(path, content)
+            puts "#{publisher.name}: OK\n  #{result[:url]}"
+            File.write(path, update_front_matter_field(File.read(path), front_matter_key(publisher.key), result[:id]))
             posted << publisher.name
           end
         end
@@ -206,11 +172,11 @@ module Bridgetown
           git("add", path)
           git("commit", "-m", "Add social post IDs to #{File.basename(path)}")
           git("push")
-          puts "\nCommitted and pushed social post IDs (#{posted.join(', ')})."
+          puts "\nCommitted and pushed social post IDs (#{posted.join(", ")})."
         end
 
         if errors.any?
-          puts "\nFailed to post to: #{errors.join(', ')}"
+          puts "\nFailed to post to: #{errors.join(", ")}"
           puts "Fix the issue and re-run to resume."
           exit 1
         end
@@ -219,6 +185,14 @@ module Bridgetown
       end
 
       private
+
+      def front_matter_key(publisher_key)
+        Bridgetown::Causeway.configuration.front_matter_key(publisher_key)
+      end
+
+      def posted?(front_matter, publisher_key)
+        !front_matter[front_matter_key(publisher_key)].to_s.empty?
+      end
 
       # Values are deliberately kept as strings: YAML would coerce `date:` into a
       # Time, which breaks url_generator callbacks that expect to `Date.parse` it.
@@ -241,14 +215,14 @@ module Bridgetown
 
       def update_front_matter_field(content, field, value)
         if content =~ /\A(---\s*\n.*?\n?)^((---|\.\.\.)\s*$\n?)/m
-          front_matter = $1
-          body = $' || ""
+          front_matter = ::Regexp.last_match(1)
+          body = ::Regexp.last_match.post_match || ""
 
-          if front_matter.match?(/^#{field}:/)
-            front_matter = front_matter.sub(/^#{field}:.*$/, "#{field}: #{value}")
-          else
-            front_matter = front_matter + "#{field}: #{value}\n"
-          end
+          front_matter = if front_matter.match?(/^#{field}:/)
+                           front_matter.sub(/^#{field}:.*$/, "#{field}: #{value}")
+                         else
+                           front_matter + "#{field}: #{value}\n"
+                         end
 
           "#{front_matter}---\n#{body}"
         else
@@ -266,7 +240,7 @@ module Bridgetown
 
       def git(*args, allow_failure: false)
         success = system("git", *args)
-        abort "Git command failed: git #{args.join(' ')}" if !success && !allow_failure
+        abort "Git command failed: git #{args.join(" ")}" if !success && !allow_failure
       end
 
       def pick_field(label, values)
@@ -278,12 +252,13 @@ module Bridgetown
         print "Choose (1-#{deduped.size}, or 0 to skip): "
         num = $stdin.gets.strip.to_i
         return nil if num == 0
-        chosen = (num > 0 && num <= deduped.size) ? deduped[num - 1] : deduped[0]
+
+        chosen = num > 0 && num <= deduped.size ? deduped[num - 1] : deduped[0]
         ask_with_default("Edit: ", chosen)
       end
 
       def ask_with_default(prompt, default)
-        Reline.pre_input_hook = -> {
+        Reline.pre_input_hook = lambda {
           Reline.insert_text(default || "")
           Reline.redisplay
           Reline.pre_input_hook = nil
